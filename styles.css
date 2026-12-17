@@ -100,6 +100,7 @@ section{padding:44px 0;border-bottom:1px solid var(--line-soft)}section:last-of-
 .acc-body{max-height:0;overflow:hidden;transition:max-height .3s ease}.acc-item.open .acc-body{max-height:500px}
 .acc-inner{padding:0 13px 13px;font-size:12px;color:var(--ink-soft);line-height:1.6;border-top:1px solid var(--line-soft);padding-top:9px}
 .mini-insp{background:var(--surface-2);border-radius:5px;padding:7px 9px;margin-top:5px}.mini-insp .mi-t{font-weight:650;color:var(--ink);font-size:11.5px}
+#cite .sec-title a{color:#0969da}
 .cite-box{background:#1c1c1a;border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow)}
 .cite-bar{display:flex;align-items:center;gap:6px;padding:9px 12px;background:#242422;border-bottom:1px solid #333}
 .cite-bar .dots{display:flex;gap:4px}.cite-bar .dots i{width:8px;height:8px;border-radius:50%;display:block}
