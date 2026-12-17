@@ -317,25 +317,13 @@ Code is released under the MIT License. The dataset is released on [Hugging Face
 
 ## 📑 Citation
 
-If you use ResearchBench, please cite our [ACL 2026 Findings paper](https://aclanthology.org/2026.findings-acl.644/).
+Cite our [paper](https://aclanthology.org/2026.findings-acl.644/).
 
 ```bibtex
 @inproceedings{liu-etal-2026-researchbench,
     title = "{R}esearch{B}ench: Benchmarking {LLM}s in Scientific Discovery via Inspiration-Based Task Decomposition",
-    author = "Liu, Yujie  and
-      Yang, Zonglin  and
-      Xie, Tong  and
-      Ni, Jinjie  and
-      Gao, Ben  and
-      Li, Yuqiang  and
-      Tang, Shixiang  and
-      Ouyang, Wanli  and
-      Cambria, Erik  and
-      Zhou, Dongzhan",
-    editor = "Liakata, Maria  and
-      Moreira, Viviane P.  and
-      Zhang, Jiajun  and
-      Jurgens, David",
+    author = "Liu, Yujie and Yang, Zonglin and Xie, Tong and Ni, Jinjie and Gao, Ben and Li, Yuqiang and Tang, Shixiang and Ouyang, Wanli and Cambria, Erik and Zhou, Dongzhan",
+    editor = "Liakata, Maria and Moreira, Viviane P. and Zhang, Jiajun and Jurgens, David",
     booktitle = "Findings of the {A}ssociation for {C}omputational {L}inguistics: {ACL} 2026",
     month = jul,
     year = "2026",
