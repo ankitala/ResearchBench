@@ -16,6 +16,7 @@ dependencies = []
 
 [project.optional-dependencies]
 openai = ["openai>=1.0.0"]
+construction = ["semanticscholar>=0.12.0"]
 dev = ["pytest>=8.0.0"]
 
 [project.scripts]

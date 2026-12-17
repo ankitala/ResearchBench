@@ -11,7 +11,7 @@
 
 ResearchBench 是 ACL Findings 2026 论文 [ResearchBench: Benchmarking LLMs in Scientific Discovery via Inspiration-Based Task Decomposition](https://arxiv.org/abs/2503.21248) 的官方开源代码。
 
-这个 GitHub 仓库包含评测工具、命令行接口、prompt、指标、测试，以及 12 条样本的 `tiny` smoke-test 子集。完整 benchmark 数据集发布在 [Hugging Face](https://huggingface.co/datasets/ankilok/ResearchBench)：[ankilok/ResearchBench](https://huggingface.co/datasets/ankilok/ResearchBench)。
+评测 CLI 支持使用 [Hugging Face 上的完整数据集](https://huggingface.co/datasets/ankilok/ResearchBench) 和仓库自带的 12 条 `tiny` 样本。要从自己的论文构建新样本，请参阅[基准样本构建](#benchmark-construction)。
 
 ResearchBench 围绕三个 inspiration-based 子任务评估大语言模型的科学发现能力：
 
@@ -137,6 +137,65 @@ researchbench validate data
 
 校验内容包括：候选数量、gold 标签覆盖、空字段、本机绝对路径、API key 泄漏和任务结构约束。
 
+<a id="benchmark-construction"></a>
+
+## 🧩 基准样本构建
+
+通过 Python 接口，可以从自己提供的论文构建单篇样本。评测 CLI 直接读取任务文件，使用已发布数据进行评测时可跳过本节。
+
+| 模块 | 功能 |
+| --- | --- |
+| [灵感分解](src/researchbench/inspiration_decomposition.py) | 提取研究问题和主假设，从参考文献中寻找能补充已有背景调研的关键灵感。 |
+| [必要性与充分性检查](src/researchbench/inspiration_checkers.py) | 逐篇检查候选文献的贡献，再判断整组灵感结合研究问题和背景调研后，是否覆盖主假设所需的核心概念。 |
+| [负样本构建](src/researchbench/negative_inspiration_construction.py) | 将通过检查的灵感论文与三层负样本合并为检索候选池。 |
+
+### 从论文构建样本
+
+```bash
+python -m pip install -e ".[openai,construction]"
+```
+
+设置 `OPENAI_API_KEY`，按需设置 `OPENAI_BASE_URL`，并将 `<model-name>` 替换为模型名称。在仓库外的独立目录中准备两份 UTF-8 文本文件，并在该目录运行以下 Python 示例。将含参考文献的论文全文放入 `paper.txt`，将自行提供的背景调研放入 `survey.txt`。所选模型会收到这两份文本。
+
+```python
+from pathlib import Path
+
+from researchbench.clients import make_client
+from researchbench.inspiration_decomposition import process_paper
+
+client = make_client("<model-name>")
+sample = process_paper(
+    paper=Path("paper.txt").read_text(encoding="utf-8"),
+    background_survey=Path("survey.txt").read_text(encoding="utf-8"),
+    model=client.generate,
+)
+if sample is None:
+    raise SystemExit("No sample passed both checks.")
+```
+
+通过检查的样本包含 `research_question`、`background_survey`、`main_hypothesis`、`inspirations` 和取值为 `"yes"` 的 `sufficiency_tag`。每篇灵感论文包含 `title`、`abstract` 和 `relation`，其中 `relation` 保存必要性检查通过时的分析。
+
+每个初始灵感最多提名 5 次。若整组灵感未通过充分性检查，每篇目标论文总共可再补找 5 次。替换或新增文献后，系统会重新检查整组文献。后续查找会排除已拒绝的标题，拒绝理由不会传入后续提示词。若未能生成合格样本，`process_paper` 返回 `None`。服务调用异常会向上抛出。
+
+### 构建检索候选池
+
+接着使用上一步通过检查的样本。请填写**目标论文**的完整标题，并按需调整所属学科和其他采样学科。还可以提供目标论文的 DOI。
+
+```python
+from researchbench.negative_inspiration_construction import build_negative_inspirations
+
+groups, candidates = build_negative_inspirations(
+    sample,
+    title="<exact title of the target paper>",
+    discipline="Physics",
+    other_disciplines=["Chemistry", "Biology", "Computer Science"],
+)
+```
+
+`groups` 分别保存正样本（`gold`）、引用关系及推荐文献（`adjacent`）、同学科文献（`same_field`）和其他学科文献（`other_fields`）。`candidates` 默认共 **75 篇，含正样本**，按标题去重后打乱顺序，每项为 `(title, abstract)`。候选不足时会抛出 `ValueError`。这两个结果保存在内存中，交给评测 CLI 前还需整理为相应任务的 JSONL 格式。
+
+默认通过 Semantic Scholar 获取文献元数据。可以传入无状态的 `model(prompt)` 和自定义的 `lookup(title)`，后者返回标题和摘要组成的二元组或 `None`。负样本构建支持自定义 `neighbor_provider`，也可以提供含学科标签的 `corpus` 或传入 `field_provider`。
+
 ## 🛠️ 基本用法
 
 所有 `run-*` 命令支持 `--concurrency` 参数，默认为 15。`run-generate` 还支持 `--inner-concurrency` 用于样本内独立分支并行。如果服务商限速较紧，可以降低并发数。
@@ -249,7 +308,7 @@ Hypothesis ranking score summary
 ## 📝 注意事项
 
 - 完整 benchmark JSONL 文件通过 [Hugging Face 数据集仓库](https://huggingface.co/datasets/ankilok/ResearchBench) 发布，而不是通过这个 GitHub 仓库发布。
-- 检索候选来自 `merge.json`；`d0.json`、`d1.json`、`d2.json`、`d3.json` 分别标记为 gold、negative tier 1、negative tier 2 和 negative tier 3。
+- 构建检索任务时，候选分组 `gold`、`adjacent`、`same_field`、`other_fields` 依次对应任务标签 `gold`、`negative_t1`、`negative_t2`、`negative_t3`。
 - API key 请通过环境变量或 CLI 参数传入。
 
 ## ⚖️ 许可证
@@ -258,16 +317,33 @@ Hypothesis ranking score summary
 
 ## 📑 引用
 
-如果你使用 ResearchBench，请引用：
+如果你使用了 ResearchBench，请引用我们发表于 [ACL 2026 Findings 的论文](https://aclanthology.org/2026.findings-acl.644/)。
 
 ```bibtex
-@misc{liu2026researchbenchbenchmarkingllmsscientific,
-      title={ResearchBench: Benchmarking LLMs in Scientific Discovery via Inspiration-Based Task Decomposition}, 
-      author={Yujie Liu and Zonglin Yang and Tong Xie and Jinjie Ni and Ben Gao and Yuqiang Li and Shixiang Tang and Wanli Ouyang and Erik Cambria and Dongzhan Zhou},
-      year={2026},
-      eprint={2503.21248},
-      archivePrefix={arXiv},
-      primaryClass={cs.CL},
-      url={https://arxiv.org/abs/2503.21248}, 
+@inproceedings{liu-etal-2026-researchbench,
+    title = "{R}esearch{B}ench: Benchmarking {LLM}s in Scientific Discovery via Inspiration-Based Task Decomposition",
+    author = "Liu, Yujie  and
+      Yang, Zonglin  and
+      Xie, Tong  and
+      Ni, Jinjie  and
+      Gao, Ben  and
+      Li, Yuqiang  and
+      Tang, Shixiang  and
+      Ouyang, Wanli  and
+      Cambria, Erik  and
+      Zhou, Dongzhan",
+    editor = "Liakata, Maria  and
+      Moreira, Viviane P.  and
+      Zhang, Jiajun  and
+      Jurgens, David",
+    booktitle = "Findings of the {A}ssociation for {C}omputational {L}inguistics: {ACL} 2026",
+    month = jul,
+    year = "2026",
+    address = "San Diego, California, United States",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/2026.findings-acl.644/",
+    doi = "10.18653/v1/2026.findings-acl.644",
+    pages = "13187--13207",
+    ISBN = "979-8-89176-395-1"
 }
 ```

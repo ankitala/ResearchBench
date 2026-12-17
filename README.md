@@ -11,7 +11,7 @@
 
 ResearchBench is the official code release for the ACL Findings 2026 paper [ResearchBench: Benchmarking LLMs in Scientific Discovery via Inspiration-Based Task Decomposition](https://arxiv.org/abs/2503.21248).
 
-This GitHub repository contains the evaluation toolkit, command-line interface, prompts, metrics, tests, and a 12-sample `tiny` smoke-test split. The full benchmark dataset is released on [Hugging Face](https://huggingface.co/datasets/ankilok/ResearchBench): [ankilok/ResearchBench](https://huggingface.co/datasets/ankilok/ResearchBench).
+Use the evaluation CLI with the [published dataset](https://huggingface.co/datasets/ankilok/ResearchBench) or the bundled 12-sample `tiny` split. To create new samples from your own papers, see [Benchmark Construction](#benchmark-construction).
 
 ResearchBench evaluates large language models on scientific discovery through three inspiration-based subtasks:
 
@@ -137,6 +137,65 @@ researchbench validate data
 
 Validation checks candidate counts, gold-label coverage, empty fields, local absolute paths, API key leakage, and task-specific shape constraints.
 
+<a id="benchmark-construction"></a>
+
+## 🧩 Benchmark Construction
+
+Use the Python API to construct a sample from a paper you supply. The evaluation CLI uses task files and can run independently of these modules.
+
+| Module | What it does |
+| --- | --- |
+| [Inspiration Decomposition](src/researchbench/inspiration_decomposition.py) | Extracts the research question and main hypothesis, then identifies cited papers that contribute ideas beyond the supplied background survey. |
+| [Necessary and Sufficient Checkers](src/researchbench/inspiration_checkers.py) | Checks each paper's contribution and whether the full set, together with the question and survey, covers the main hypothesis. |
+| [Negative Inspiration Construction](src/researchbench/negative_inspiration_construction.py) | Builds a retrieval pool from the accepted papers and three tiers of distractors. |
+
+### Construct a paper sample
+
+```bash
+python -m pip install -e ".[openai,construction]"
+```
+
+Set `OPENAI_API_KEY` and, if needed, `OPENAI_BASE_URL`. Replace `<model-name>` with your model ID. Run the Python examples in a separate directory with two UTF-8 files. Include the full paper and references in `paper.txt` and your background survey in `survey.txt`. The selected model receives both texts.
+
+```python
+from pathlib import Path
+
+from researchbench.clients import make_client
+from researchbench.inspiration_decomposition import process_paper
+
+client = make_client("<model-name>")
+sample = process_paper(
+    paper=Path("paper.txt").read_text(encoding="utf-8"),
+    background_survey=Path("survey.txt").read_text(encoding="utf-8"),
+    model=client.generate,
+)
+if sample is None:
+    raise SystemExit("No sample passed both checks.")
+```
+
+An accepted sample contains `research_question`, `background_survey`, `main_hypothesis`, `inspirations`, and `sufficiency_tag` set to `"yes"`. Each inspiration contains its `title`, `abstract`, and the positive necessity analysis as `relation`.
+
+Each initial idea gets up to five nominations. If the set is insufficient, the paper gets up to five additional nominations in total. The checkers reassess the set after each change. Rejected titles are excluded from later searches, and rejection explanations stay out of subsequent prompts. If no sample qualifies, `process_paper` returns `None`. Service errors propagate to the caller.
+
+### Build a retrieval candidate pool
+
+Continue with the accepted sample. Supply the **target paper's** title and choose the fields of study for sampling. You can also pass its DOI.
+
+```python
+from researchbench.negative_inspiration_construction import build_negative_inspirations
+
+groups, candidates = build_negative_inspirations(
+    sample,
+    title="<exact title of the target paper>",
+    discipline="Physics",
+    other_disciplines=["Chemistry", "Biology", "Computer Science"],
+)
+```
+
+`groups` separates the accepted papers (`gold`) from citation neighbors and recommendations (`adjacent`), same-field papers (`same_field`), and papers from other fields (`other_fields`). By default, `candidates` contains **75 papers including gold papers**, shuffled and deduplicated by title. Each entry is a `(title, abstract)` pair. Insufficient candidates raise `ValueError`. Format these in-memory results as task-specific JSONL before using the evaluation CLI.
+
+Semantic Scholar provides metadata by default. To use your own services, pass a stateless `model(prompt)` and a `lookup(title)` returning a title–abstract pair or `None`. For negative sampling, supply a `neighbor_provider` and either a labeled `corpus` or a `field_provider`.
+
 ## 🛠️ Basic Usage
 
 All `run-*` commands support `--concurrency`, defaulting to 15. `run-generate` also supports `--inner-concurrency` for independent within-sample branches. Use lower values if your provider has strict rate limits.
@@ -249,7 +308,7 @@ The full machine-readable metric objects are written next to prediction files as
 ## 📝 Notes
 
 - Full benchmark JSONL files are released through the [Hugging Face dataset repository](https://huggingface.co/datasets/ankilok/ResearchBench), not through this GitHub repository.
-- Retrieve candidates are read from `merge.json`; `d0.json`, `d1.json`, `d2.json`, and `d3.json` label candidates as gold, negative tier 1, negative tier 2, and negative tier 3.
+- For retrieval, the candidate groups `gold`, `adjacent`, `same_field`, and `other_fields` correspond to the task labels `gold`, `negative_t1`, `negative_t2`, and `negative_t3`, respectively.
 - Keep API keys in environment variables or pass them through CLI arguments.
 
 ## ⚖️ License
@@ -258,16 +317,33 @@ Code is released under the MIT License. The dataset is released on [Hugging Face
 
 ## 📑 Citation
 
-If you use ResearchBench, please cite:
+If you use ResearchBench, please cite our [ACL 2026 Findings paper](https://aclanthology.org/2026.findings-acl.644/).
 
 ```bibtex
-@misc{liu2026researchbenchbenchmarkingllmsscientific,
-      title={ResearchBench: Benchmarking LLMs in Scientific Discovery via Inspiration-Based Task Decomposition}, 
-      author={Yujie Liu and Zonglin Yang and Tong Xie and Jinjie Ni and Ben Gao and Yuqiang Li and Shixiang Tang and Wanli Ouyang and Erik Cambria and Dongzhan Zhou},
-      year={2026},
-      eprint={2503.21248},
-      archivePrefix={arXiv},
-      primaryClass={cs.CL},
-      url={https://arxiv.org/abs/2503.21248}, 
+@inproceedings{liu-etal-2026-researchbench,
+    title = "{R}esearch{B}ench: Benchmarking {LLM}s in Scientific Discovery via Inspiration-Based Task Decomposition",
+    author = "Liu, Yujie  and
+      Yang, Zonglin  and
+      Xie, Tong  and
+      Ni, Jinjie  and
+      Gao, Ben  and
+      Li, Yuqiang  and
+      Tang, Shixiang  and
+      Ouyang, Wanli  and
+      Cambria, Erik  and
+      Zhou, Dongzhan",
+    editor = "Liakata, Maria  and
+      Moreira, Viviane P.  and
+      Zhang, Jiajun  and
+      Jurgens, David",
+    booktitle = "Findings of the {A}ssociation for {C}omputational {L}inguistics: {ACL} 2026",
+    month = jul,
+    year = "2026",
+    address = "San Diego, California, United States",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/2026.findings-acl.644/",
+    doi = "10.18653/v1/2026.findings-acl.644",
+    pages = "13187--13207",
+    ISBN = "979-8-89176-395-1"
 }
 ```

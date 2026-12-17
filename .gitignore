@@ -27,6 +27,7 @@ data/ranking/
 !data/tiny/*.jsonl
 huggingface/
 Researchbench/
+!src/researchbench/
 
 # Local secrets and credentials
 .env
